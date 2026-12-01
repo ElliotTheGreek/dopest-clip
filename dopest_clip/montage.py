@@ -61,13 +61,15 @@ def render_montage(segments: list[dict], output_path: str = '', project_id: str 
                    name: str = 'montage', music: str = '', music_in: float = 0.0,
                    duration: float | None = None, width: int = 1920, height: int = 1080,
                    fps: int = 60, music_gain_db: float = 0.0, clip_audio: bool = False,
-                   fade_out_s: float = 0.0) -> dict:
+                   fade_out_s: float = 0.0, crf: int = 10, preset: str = 'slow') -> dict:
     """Join ordered segments {src, in, out, speed?, label?} using source times in seconds.
 
     Each segment plays for (out-in)/speed seconds. Set duration to cut the tail to
     exactly round(duration*fps) frames; footage short by more than one frame is rejected.
     Supply music (optionally with a start offset, gain and fade) to replace clip audio,
     or enable clip_audio to retain speed-adjusted sound. Otherwise the track is silent.
+    Video is constant-quality x264 (crf, default 10 = visually lossless; preset default slow):
+    it never drops quality on busy shots the way a bitrate-capped stream does.
     """
     if not output_path and not project_id:
         return {'error': 'output_path or project_id required'}
@@ -95,6 +97,11 @@ def render_montage(segments: list[dict], output_path: str = '', project_id: str 
         frames = round(d * fps)
         if not frames:
             raise ValueError('duration rounds to zero frames')
+        if not isinstance(crf, int) or not 0 <= crf <= 51:
+            raise ValueError('crf must be an integer 0-51')
+        if preset not in ('ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium',
+                          'slow', 'slower', 'veryslow', 'placebo'):
+            raise ValueError(f'unknown x264 preset {preset!r}')
         output = Path(output_path) if output_path else project_dir(project_id) / 'renders' / f'{name}.mp4'
         inputs = _inputs(timeline)
         cmd = [config.FFMPEG, '-y']
@@ -124,8 +131,8 @@ def render_montage(segments: list[dict], output_path: str = '', project_id: str 
             script = Path(tmp) / 'graph.txt'
             script.write_text(';\n'.join(graph), encoding='utf-8')
             media.run_ff(cmd + ['-filter_complex_script', str(script), '-map', '[outv]', '-map', '[outa]',
-                                '-frames:v', str(frames), '-t', str(d), '-c:v', 'libx264', '-preset', 'medium',
-                                '-crf', '16', '-pix_fmt', 'yuv420p', '-r', str(fps), '-c:a', 'aac',
+                                '-frames:v', str(frames), '-t', str(d), '-c:v', 'libx264', '-preset', preset,
+                                '-crf', str(crf), '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-r', str(fps), '-c:a', 'aac',
                                 '-b:a', '256k', '-ar', '48000', '-movflags', '+faststart', str(output)])
         return {'output': str(output), 'duration': media.probe(str(output))['duration'],
                 'frames': frames, 'fps': fps, 'timeline': timeline}

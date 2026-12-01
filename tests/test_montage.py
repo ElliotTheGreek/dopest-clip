@@ -110,3 +110,9 @@ def test_bad_input_returns_error(tmp_path):
                                      output_path=str(tmp_path / 'x.mp4'))
     assert 'error' in render_montage([], output_path=str(tmp_path / 'x.mp4'))
     assert 'error' in render_montage([{'src': __file__, 'in': 2, 'out': 1}], output_path=str(tmp_path / 'x.mp4'))
+
+
+def test_bad_crf_or_preset_returns_error(tmp_path):
+    seg = [{'src': __file__, 'in': 0, 'out': 1}]
+    assert 'crf' in render_montage(seg, output_path=str(tmp_path / 'x.mp4'), crf=99)['error']
+    assert 'preset' in render_montage(seg, output_path=str(tmp_path / 'x.mp4'), preset='nope')['error']
