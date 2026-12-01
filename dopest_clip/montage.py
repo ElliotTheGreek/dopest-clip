@@ -4,7 +4,7 @@ from math import isfinite
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from . import config, media
+from . import config, media, titles
 from .project import project_dir
 
 
@@ -61,7 +61,8 @@ def render_montage(segments: list[dict], output_path: str = '', project_id: str 
                    name: str = 'montage', music: str = '', music_in: float = 0.0,
                    duration: float | None = None, width: int = 1920, height: int = 1080,
                    fps: int = 60, music_gain_db: float = 0.0, clip_audio: bool = False,
-                   fade_out_s: float = 0.0, crf: int = 10, preset: str = 'slow') -> dict:
+                   fade_out_s: float = 0.0, crf: int = 10, preset: str = 'slow',
+                   overlays: list[dict] | None = None) -> dict:
     """Join ordered segments {src, in, out, speed?, label?} using source times in seconds.
 
     Each segment plays for (out-in)/speed seconds. Set duration to cut the tail to
@@ -70,6 +71,9 @@ def render_montage(segments: list[dict], output_path: str = '', project_id: str 
     or enable clip_audio to retain speed-adjusted sound. Otherwise the track is silent.
     Video is constant-quality x264 (crf, default 10 = visually lossless; preset default slow):
     it never drops quality on busy shots the way a bitrate-capped stream does.
+    overlays: animated text {text, start, end, style?, anim?, pos?, size?, color?, accent?,
+    font?} (times on the output timeline, styles title/headline/flash/subtitle/kicker, anims
+    fade/pop/slam/slide/typewriter/glow-pulse) burned in during this same encode.
     """
     if not output_path and not project_id:
         return {'error': 'output_path or project_id required'}
@@ -102,13 +106,16 @@ def render_montage(segments: list[dict], output_path: str = '', project_id: str 
         if preset not in ('ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium',
                           'slow', 'slower', 'veryslow', 'placebo'):
             raise ValueError(f'unknown x264 preset {preset!r}')
+        if overlays:
+            titles.validate_overlays(overlays, d)
+            ass = titles.build_titles_ass(overlays, width, height)
         output = Path(output_path) if output_path else project_dir(project_id) / 'renders' / f'{name}.mp4'
         inputs = _inputs(timeline)
         cmd = [config.FFMPEG, '-y']
         for src in inputs:
             cmd.extend(['-i', src])
-        graph = [build_montage_graph(timeline, width, height, fps),
-                 f'[catv]fps={fps},tpad=stop_mode=clone:stop=-1,trim=duration={d},setpts=PTS-STARTPTS[outv]']
+        out_chain = f'[catv]fps={fps},tpad=stop_mode=clone:stop=-1,trim=duration={d},setpts=PTS-STARTPTS'
+        graph = [build_montage_graph(timeline, width, height, fps)]
         if music:
             if not Path(music).is_file():
                 raise ValueError(f'music not found: {music}')
@@ -129,12 +136,17 @@ def render_montage(segments: list[dict], output_path: str = '', project_id: str 
         output.parent.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory() as tmp:
             script = Path(tmp) / 'graph.txt'
+            if overlays:
+                ass_path = Path(tmp) / 'titles.ass'
+                ass_path.write_text(ass, encoding='utf-8')
+                out_chain += ',' + titles.subtitles_filter(ass_path)
+            graph.append(out_chain + '[outv]')  # chain order in a graph is free
             script.write_text(';\n'.join(graph), encoding='utf-8')
             media.run_ff(cmd + ['-filter_complex_script', str(script), '-map', '[outv]', '-map', '[outa]',
                                 '-frames:v', str(frames), '-t', str(d), '-c:v', 'libx264', '-preset', preset,
                                 '-crf', str(crf), '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-r', str(fps), '-c:a', 'aac',
                                 '-b:a', '256k', '-ar', '48000', '-movflags', '+faststart', str(output)])
         return {'output': str(output), 'duration': media.probe(str(output))['duration'],
-                'frames': frames, 'fps': fps, 'timeline': timeline}
+                'frames': frames, 'fps': fps, 'timeline': timeline, 'overlays': len(overlays or [])}
     except (KeyError, TypeError, ValueError, OverflowError, OSError, RuntimeError) as exc:
         return {'error': str(exc)}

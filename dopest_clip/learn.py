@@ -209,6 +209,43 @@ Long renders: start_render("render_montage", {...}) then poll render_status.
   ]
 }
 ```
+
+### Text overlays (trailer titles, subtitles, slam text)
+`overlays` (a list) burns animated text into the montage IN THE SAME x264 encode, no
+second lossy pass. For a video that already exists, `burn_text(video_path, overlays,
+output_path, crf=10, preset="slow")` does the same in one encode, copying the audio and
+keeping fps + frame count exact. Each overlay:
+- `text` (required; `\\n` = line break; `{`, `}` and `\\` are shown literally, never tags)
+- `start`, `end` (required): seconds on the OUTPUT timeline; must end within the duration
+- `style`: `title` (default; huge white Anton, dark outline, accent glow, slams in) |
+  `headline` (big, white, accent glow, pops) | `flash` (punchy accent word, flashes white
+  on impact with an overshoot; one-word hits on beats) | `subtitle` (clean lower-third on a
+  semi-opaque box, fades) | `kicker` (small spaced-out caps, upper, fades)
+- `anim` (default from the style): `fade` | `pop` (60%->108%->100%) | `slam` (180% ->
+  100% in 120 ms, motion-blurred, then a squash/overshoot) | `slide` (in from below; from
+  the left for left corners) | `typewriter` (letters over the first 40%, max 1 s) |
+  `glow-pulse` (glow breathes). Every anim fades out over the last 200 ms (slam/pop also
+  scale out).
+- `pos` (default from the style): `center` | `upper` | `lower` | `top-left` | `top-right` |
+  `bottom-left` | `bottom-right` | `[x, y]` fractions of the frame (text centre, clamped to
+  the 5% safe area). Text too wide for the safe area is shrunk to fit.
+- `size`: font size (em) as a fraction of the video height (title 0.13, headline 0.085,
+  flash 0.10, subtitle 0.045, kicker 0.035)
+- `color` / `accent`: `"#RRGGBB"` text fill / glow colour (default white / `#36C8FF`;
+  flash settles to `color` if given, else the accent)
+- `font`: family name (default the bundled Anton)
+Put a hit on the beat by starting a `slam`/`flash` exactly on the beat time: the impact
+lands 120 ms later, so start it ~0.12 s early for the impact to hit the beat itself.
+
+```json
+"overlays": [
+  {"text": "SUPER CONTRAPTION", "start": 0.4, "end": 2.6, "style": "title"},
+  {"text": "BOOM", "start": 3.88, "end": 4.6, "style": "flash", "accent": "#FF8A1E"},
+  {"text": "Build machines that fly.", "start": 5, "end": 8, "style": "subtitle"},
+  {"text": "Coming to Steam", "start": 9, "end": 12, "style": "kicker", "anim": "slide",
+   "pos": "top-left"}
+]
+```
 """
 
 RESOURCES["learn://cutting"] = """\
