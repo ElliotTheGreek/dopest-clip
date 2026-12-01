@@ -186,6 +186,29 @@ checks bounds, returns the reconstructed dialog + warnings + cleanup report. Ite
 here cheaply. Then render(project_id, edl_or_id) produces the clean cut
 renders/<edl_id>.mp4 (always) plus styled per-aspect deliverables (if styling set).
 verify_clip(project_id, edl_id) re-STTs the render and diffs vs intended text.
+
+## Montage (time-based, multi-source, music bed)
+`render_montage` joins clips from several files, in segment order, over a music bed.
+Each segment is `{src, in, out, speed?, label?}`: `in`/`out` are seconds in its SOURCE
+file; it plays for `(out - in) / speed` seconds of output (speed 1 = real time, 6.5 = a
+fast-forward, 0.5 = slow motion). Cuts land on the exact output frame of the running
+total, so a cut list designed on music beats stays on them. `duration` makes the output
+exactly round(duration*fps) frames (tail trimmed; a list short by more than a frame is
+rejected with `short by X s`). `music` (+ `music_in`, `music_gain_db`, `fade_out_s`)
+replaces the clip audio; `clip_audio: true` keeps speed-matched clip sound instead.
+Long renders: start_render("render_montage", {...}) then poll render_status.
+
+```json
+{
+  "project_id": "my-trailer", "name": "trailer-v1",
+  "music": "C:/media/theme.wav", "duration": 141, "fps": 60,
+  "segments": [
+    {"label": "build_fast", "src": "C:/media/build.mp4", "in": 0, "out": 78, "speed": 6.5},
+    {"label": "build_real", "src": "C:/media/build.mp4", "in": 78, "out": 85.4},
+    {"label": "launch", "src": "C:/media/launch.mp4", "in": 2.1, "out": 8.3}
+  ]
+}
+```
 """
 
 RESOURCES["learn://cutting"] = """\

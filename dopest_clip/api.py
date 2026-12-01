@@ -17,6 +17,7 @@ from .audio import sfx as _sfx
 from .audio import tts as _tts
 from .image import gen as _img_gen
 from .image import ops as _img_ops
+from .montage import render_montage
 from .providers import registry
 
 
@@ -378,7 +379,8 @@ def list_graphics() -> dict:
 
 # --- async render jobs (long renders run in the background; poll instead of blocking) ----
 _RENDER_OPS = {"mix_camera", "make_short", "render", "compose_camera", "verify_clip",
-               "replace_background", "pause_montage", "burn_captions", "audio_enhance"}
+               "replace_background", "pause_montage", "burn_captions", "audio_enhance",
+               "render_montage"}
 
 
 def start_render(operation: str, params: dict | None = None) -> dict:
@@ -416,7 +418,8 @@ def list_render_jobs() -> dict:
 GROUPS: dict[str, list] = {
     "editing": [create_project, transcribe, get_transcript, list_projects, get_project,
                 validate_edl, render, verify_clip, extract_thumbnail, grab_frame,
-                preview_reframe, list_caption_presets, list_reframe_modes, suggest_clips],
+                preview_reframe, list_caption_presets, list_reframe_modes, suggest_clips,
+                render_montage],
     "audio": [audio_normalize, audio_denoise, audio_trim_silence, audio_gain, audio_fade,
               audio_mix, audio_convert, audio_enhance, tts, asr, sfx, audio_qa],
     "image": [image_generate, image_edit, image_compose, image_analyze, image_crop,
