@@ -196,7 +196,42 @@ total, so a cut list designed on music beats stays on them. `duration` makes the
 exactly round(duration*fps) frames (tail trimmed; a list short by more than a frame is
 rejected with `short by X s`). `music` (+ `music_in`, `music_gain_db`, `fade_out_s`)
 replaces the clip audio; `clip_audio: true` keeps speed-matched clip sound instead.
+`music_at` (default 0) starts the music later on the OUTPUT timeline (e.g. 90 after a
+quiet intro; `music_in` is still the offset INTO the music file).
 Long renders: start_render("render_montage", {...}) then poll render_status.
+
+### Extra audio tracks (game sound effects, a sting, a voice line)
+`audio_tracks` (a list) mixes more sounds over the bed (the music, or clip audio, or
+silence) in the same render. Each track:
+- `path` (required): a wav/mp3/... or a video file (its first audio stream is used)
+- `at` (required): output time in seconds where the track starts
+- `in` (default 0): offset into the source file; `duration` (optional): how long to play
+  (default: to the end of the file; always cut at the end of the output)
+- `gain_db` (default 0), `fade_in` / `fade_out` (seconds, default 0)
+The mix keeps every level as given (amix normalize=0: adding a track never turns the
+music down) and runs through a limiter at -1 dBFS so loud overlaps do not clip. A mono
+file plays at full level on both sides. When `audio_tracks` is given the output is stereo.
+
+### Image overlays (logos, end-card art, badges)
+`images` (a list) lays still PNGs over the picture in the same encode (also on
+`burn_text`). Text overlays always draw ON TOP of images. Several can show at once.
+- `path` (required): a PNG; its alpha channel is respected
+- `start`, `end` (required): seconds on the OUTPUT timeline
+- `pos` (default `center`): `[x, y]` fractions of the frame for the image CENTRE, or a
+  named position as for text (`lower` = bottom edge at 90% height, `top-left` = top-left
+  corner on the 5% safe area, ...)
+- `width` OR `height`: fraction of the frame width / height (aspect kept); neither = the
+  PNG's own pixel size
+- `anim`: `fade` (default) | `pop` (fades in while scaling 85% -> 100%, eased)
+- `fade_in` / `fade_out`: seconds (default 0.6 each; together within end - start)
+- `opacity`: 0-1 (default 1)
+
+```json
+"images": [
+  {"path": "C:/media/logos/steam.png", "start": 151.0, "end": 158, "pos": [0.2, 0.8], "height": 0.07},
+  {"path": "C:/media/logos/ios.png", "start": 151.4, "end": 158, "pos": [0.35, 0.8], "height": 0.07}
+]
+```
 
 ```json
 {
@@ -220,20 +255,26 @@ keeping fps + frame count exact. Each overlay:
 - `style`: `title` (default; huge white Anton, dark outline, accent glow, slams in) |
   `headline` (big, white, accent glow, pops) | `flash` (punchy accent word, flashes white
   on impact with an overshoot; one-word hits on beats) | `subtitle` (clean lower-third on a
-  semi-opaque box, fades) | `kicker` (small spaced-out caps, upper, fades)
+  semi-opaque box, fades) | `kicker` (small spaced-out caps, upper, fades) | `story` (calm
+  narrative reading text: sentence case, regular Inter, white over a soft dark shadow, no
+  box, centred; word-wrapped to 70% of the frame width in balanced lines, at most 4 (longer
+  text shrinks to fit); fades 0.7 s in and out)
 - `anim` (default from the style): `fade` | `pop` (60%->108%->100%) | `slam` (180% ->
   100% in 120 ms, motion-blurred, then a squash/overshoot) | `slide` (in from below; from
   the left for left corners) | `typewriter` (letters over the first 40%, max 1 s) |
   `glow-pulse` (glow breathes). Every anim fades out over the last 200 ms (slam/pop also
   scale out).
+- `fade_in` / `fade_out`: seconds; override the anim's own in/out fade on any style (e.g.
+  1.2 / 1.0 for slow reading text). Together they must fit within end - start.
 - `pos` (default from the style): `center` | `upper` | `lower` | `top-left` | `top-right` |
   `bottom-left` | `bottom-right` | `[x, y]` fractions of the frame (text centre, clamped to
   the 5% safe area). Text too wide for the safe area is shrunk to fit.
 - `size`: font size (em) as a fraction of the video height (title 0.13, headline 0.085,
-  flash 0.10, subtitle 0.045, kicker 0.035)
+  flash 0.10, subtitle 0.045, kicker 0.035, story 0.048)
 - `color` / `accent`: `"#RRGGBB"` text fill / glow colour (default white / `#36C8FF`;
-  flash settles to `color` if given, else the accent)
-- `font`: family name (default the bundled Anton)
+  flash settles to `color` if given, else the accent; for `story` the accent is the
+  shadow colour, default black)
+- `font`: family name (default the bundled Anton; `story` uses the bundled Inter)
 Put a hit on the beat by starting a `slam`/`flash` exactly on the beat time: the impact
 lands 120 ms later, so start it ~0.12 s early for the impact to hit the beat itself.
 
@@ -243,9 +284,17 @@ lands 120 ms later, so start it ~0.12 s early for the impact to hit the beat its
   {"text": "BOOM", "start": 3.88, "end": 4.6, "style": "flash", "accent": "#FF8A1E"},
   {"text": "Build machines that fly.", "start": 5, "end": 8, "style": "subtitle"},
   {"text": "Coming to Steam", "start": 9, "end": 12, "style": "kicker", "anim": "slide",
-   "pos": "top-left"}
+   "pos": "top-left"},
+  {"text": "The workshop had been quiet for a hundred years.", "start": 14, "end": 19,
+   "style": "story"}
 ]
 ```
+
+### A trailer in one render (quiet intro, music trailer, end card)
+Keep everything in ONE render_montage call: intro footage first, `music_at` = the length
+of the intro, game sound effects as `audio_tracks` placed during the intro, `story`
+overlays over the drifting intro footage, then after the music an end card: a `headline`
+title, a `kicker` line, and the platform logos as `images` with staggered `start` times.
 """
 
 RESOURCES["learn://cutting"] = """\

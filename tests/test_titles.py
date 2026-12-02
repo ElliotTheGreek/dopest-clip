@@ -232,3 +232,97 @@ def test_render_montage_with_overlays_keeps_frame_count(tmp_path):
                           duration=1.5, width=160, height=90, fps=30, overlays=[_BIG_I])
     assert 'beyond' in late['error']
     assert not (tmp_path / 'late.mp4').exists()
+
+
+# --- story style + fade_in/fade_out ------------------------------------------------------
+
+_STORY = ('Long ago, the little workshop on the edge of the valley built nothing but clocks. '
+          'Then one morning a crate arrived with no return address.')
+
+
+def _story(**kw):
+    return {'text': _STORY, 'start': 1.0, 'end': 6.0, 'style': 'story', **kw}
+
+
+def _body_lines(event):
+    return event.split('}', 1)[1].split('\\N')
+
+
+def test_story_style_is_calm_inter_reading_text():
+    shadow, crisp = _events(build_titles_ass([_story(text='A quiet start.')], 1920, 1080))
+    assert crisp.endswith('A quiet start.')                         # sentence case kept
+    assert '\\fnInter' in crisp and ',Text,' in crisp               # regular Inter, no box
+    assert '\\fad(700,700)' in crisp and '\\fad(700,700)' in shadow  # gentle default fades
+    assert '\\1c&HFFFFFF&' in crisp and '\\bord0.0' in crisp
+    assert '\\1c&H000000&' in shadow and '\\blur' in shadow         # soft dark shadow ...
+    y_shadow = float(re.search(r'\\pos\([\d.]+,([\d.]+)\)', shadow).group(1))
+    assert y_shadow > 540.0 and '\\pos(960.0,540.0)' in crisp       # ... set a little below
+    em = 0.048 * 1080
+    from dopest_clip.titles import _em_ratio
+    fs = float(re.search(r'\\fs([\d.]+)', crisp).group(1))
+    assert fs == pytest.approx(em / _em_ratio('Inter'), rel=0.01)
+
+
+def test_story_wraps_balanced_within_70_percent_and_4_lines():
+    from dopest_clip.titles import _text_width
+    crisp = _events(build_titles_ass([_story()], 1920, 1080))[-1]
+    lines = _body_lines(crisp)
+    assert 2 <= len(lines) <= 4
+    assert ' '.join(lines) == _STORY                                  # nothing lost, only wrapped
+    em = 0.048 * 1080
+    widths = [_text_width([s], em, 0, 'Inter') for s in lines]
+    assert max(widths) <= 0.70 * 1920
+    assert min(widths) > 0.5 * max(widths)                            # balanced, no lonely last word
+    short = _events(build_titles_ass([_story(text='One short line.')], 1920, 1080))[-1]
+    assert '\\N' not in short
+    kept = _events(build_titles_ass([_story(text='First.\nSecond.')], 1920, 1080))[-1]
+    assert _body_lines(kept) == ['First.', 'Second.']                # user line breaks are kept
+
+
+def test_story_too_long_shrinks_to_4_lines():
+    long = ' '.join([_STORY] * 4)
+    crisp = _events(build_titles_ass([_story(text=long)], 1920, 1080))[-1]
+    assert len(_body_lines(crisp)) == 4
+    fs = float(re.search(r'\\fs([\d.]+)', crisp).group(1))
+    normal = float(re.search(r'\\fs([\d.]+)', _events(build_titles_ass([_story()], 1920, 1080))[-1]).group(1))
+    assert fs < normal
+
+
+def test_story_shadow_colour_follows_accent_and_other_styles_keep_anton():
+    shadow = _events(build_titles_ass([_story(accent='#102030')], 1920, 1080))[0]
+    assert '\\1c&H302010&' in shadow
+    assert '\\fnAnton' in _events(build_titles_ass([_ov(style='headline')], 1920, 1080))[-1]
+
+
+def test_fade_in_out_override_any_anim():
+    fade = _events(build_titles_ass([_ov(anim='fade', fade_in=1.0, fade_out=0.5)], 1920, 1080))
+    assert all('\\fad(1000,500)' in e for e in fade)
+    pop = _events(build_titles_ass([_ov(anim='pop', fade_out=0.6)], 1920, 1080))[-1]
+    assert '\\fad(110,600)' in pop and '\\t(1400,2000,\\fscx92' in pop   # scale-out follows the fade
+    story = _events(build_titles_ass([_story(fade_in=1.5)], 1920, 1080))[-1]
+    assert '\\fad(1500,700)' in story
+    brief = _events(build_titles_ass([_story(end=2.0)], 1920, 1080))[-1]  # 1 s: defaults squeezed
+    assert '\\fad(400,400)' in brief
+
+
+@pytest.mark.parametrize('bad,msg', [
+    (_ov(fade_in=-0.1), "'fade_in' must be >= 0"),
+    (_ov(fade_out='1'), "'fade_out' must be a number"),
+    (_ov(fade_in=1.5, fade_out=1.0), 'exceed its 2 s on screen'),
+])
+def test_fade_validation_errors(bad, msg):
+    with pytest.raises(ValueError, match=re.escape(msg)):
+        build_titles_ass([bad], 1920, 1080)
+
+
+@needs_ff
+def test_story_renders_and_fades(tmp_path):
+    src = _source(tmp_path)
+    out = str(tmp_path / 'story.mp4')
+    # a big story "I" (sentence case, Inter) over the dark source, fading over 0.5 s
+    ov = {'text': 'I', 'start': 0.5, 'end': 2.5, 'style': 'story', 'size': 0.9, 'fade_in': 0.5}
+    r = burn_text(src, [ov], out, crf=18, preset='ultrafast')
+    assert 'error' not in r, r
+    assert not _bright(_centre(out, 10, tmp_path))
+    assert _bright(_centre(out, 45, tmp_path))
+    assert not _bright(_centre(out, 85, tmp_path))
